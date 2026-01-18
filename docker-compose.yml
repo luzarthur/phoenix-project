@@ -1,0 +1,77 @@
+version: "3.9"
+
+services:
+  
+  autoheal:
+    image: willfarrell/autoheal:latest
+    container_name: autoheal
+    restart: always
+    environment:
+      - AUTOHEAL_CONTAINER_LABEL=all
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - phoenix-project-net
+
+  nginx_proxy:
+    image: nginx:alpine
+    container_name: nginx_proxy
+    restart: always
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - phoenix-project-net
+    labels:
+      - "autoheal=true"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  phoenix-project:
+    build: .
+    container_name: phoenix-project
+    restart: always
+    network_mode: service:nginx_proxy
+    depends_on:
+      - nginx_proxy
+    labels:
+      - "autoheal=true"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    volumes:
+      - logs:/var/log
+  
+  logrotate:
+    container_name: logrotate
+    image: blacklabelops/logrotate:latest
+    restart: always
+    volumes:
+      - logs:/var/log/app
+    environment:
+      - LOGS_DIRECTORIES=/var/log/app
+      - LOGROTATE_STATUSFILE=/var/log/logrotate/logrotate.status
+      - LOGROTATE_INTERVAL=daily
+      - LOGROTATE_COPIES=7
+      - LOGROTATE_SIZE=10M
+      - LOGROTATE_COMPRESSION=compress
+      - LOG_FILE_ENDINGS=log
+      - LOGROTATE_DATEFORMAT=-%Y%m%d
+    depends_on:
+      - phoenix-project
+
+networks:
+  phoenix-project-net:
+    driver: bridge
+
+volumes:
+  logs:
+    driver: local
